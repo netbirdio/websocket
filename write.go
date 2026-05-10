@@ -108,7 +108,7 @@ func (c *Conn) write(ctx context.Context, typ MessageType, p []byte) (int, error
 	defer c.msgWriter.mu.unlock()
 
 	if !c.flate() || len(p) < c.flateThreshold {
-		return c.writeFrame(ctx, true, false, c.msgWriter.opcode, p)
+		return c.writeFrame(ctx, true, false, c.msgWriter.opcode, p, false)
 	}
 
 	return c.msgWriter.writeCompressedFrame(ctx, p)
@@ -180,7 +180,7 @@ func (mw *msgWriter) writeCompressedFrame(ctx context.Context, p []byte) (int, e
 
 	mw.closed = true
 
-	_, err = mw.c.writeFrame(ctx, true, true, mw.opcode, buf.Bytes())
+	_, err = mw.c.writeFrame(ctx, true, true, mw.opcode, buf.Bytes(), false)
 	if err != nil {
 		return 0, err
 	}
@@ -221,7 +221,7 @@ func (mw *msgWriter) Write(p []byte) (_ int, err error) {
 }
 
 func (mw *msgWriter) write(p []byte) (int, error) {
-	n, err := mw.c.writeFrame(mw.ctx, false, mw.flate, mw.opcode, p)
+	n, err := mw.c.writeFrame(mw.ctx, false, mw.flate, mw.opcode, p, false)
 	if err != nil {
 		return n, fmt.Errorf("failed to write data frame: %w", err)
 	}
@@ -251,7 +251,7 @@ func (mw *msgWriter) Close() (err error) {
 		}
 	}
 
-	_, err = mw.c.writeFrame(mw.ctx, true, mw.flate, mw.opcode, nil)
+	_, err = mw.c.writeFrame(mw.ctx, true, mw.flate, mw.opcode, nil, false)
 	if err != nil {
 		return fmt.Errorf("failed to write fin frame: %w", err)
 	}
@@ -277,7 +277,7 @@ func (c *Conn) writeControl(ctx context.Context, opcode opcode, p []byte) error 
 	ctx, cancel := context.WithTimeout(ctx, time.Second*5)
 	defer cancel()
 
-	_, err := c.writeFrame(ctx, true, false, opcode, p)
+	_, err := c.writeFrame(ctx, true, false, opcode, p, false)
 	if err != nil {
 		return fmt.Errorf("failed to write control frame %v: %w", opcode, err)
 	}
@@ -285,7 +285,13 @@ func (c *Conn) writeControl(ctx context.Context, opcode opcode, p []byte) error 
 }
 
 // writeFrame handles all writes to the connection.
-func (c *Conn) writeFrame(ctx context.Context, fin bool, flate bool, opcode opcode, p []byte) (_ int, err error) {
+//
+// When noFlush is true the trailing bufio.Writer flush is skipped even if
+// fin is true, leaving the encoded frame in c.bw for a later explicit flush.
+// Used by BulkWriter to coalesce many small frames into one syscall.
+// All other call sites pass false to preserve the historical "1 frame =
+// 1 syscall" latency behaviour.
+func (c *Conn) writeFrame(ctx context.Context, fin bool, flate bool, opcode opcode, p []byte, noFlush bool) (_ int, err error) {
 	err = c.writeFrameMu.lock(ctx)
 	if err != nil {
 		return 0, err
@@ -350,7 +356,7 @@ func (c *Conn) writeFrame(ctx context.Context, fin bool, flate bool, opcode opco
 		return n, err
 	}
 
-	if c.writeHeader.fin {
+	if c.writeHeader.fin && !noFlush {
 		err = c.bw.Flush()
 		if err != nil {
 			return n, fmt.Errorf("failed to flush: %w", err)
