@@ -16,7 +16,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/coder/websocket/internal/errd"
+	"github.com/netbirdio/websocket/internal/errd"
 )
 
 // DialOptions represents Dial's options.

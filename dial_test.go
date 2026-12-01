@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/coder/websocket"
-	"github.com/coder/websocket/internal/test/assert"
-	"github.com/coder/websocket/internal/util"
-	"github.com/coder/websocket/internal/xsync"
+	"github.com/netbirdio/websocket"
+	"github.com/netbirdio/websocket/internal/test/assert"
+	"github.com/netbirdio/websocket/internal/util"
+	"github.com/netbirdio/websocket/internal/xsync"
 )
 
 func TestBadDials(t *testing.T) {

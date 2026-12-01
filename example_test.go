@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/coder/websocket"
-	"github.com/coder/websocket/wsjson"
+	"github.com/netbirdio/websocket"
+	"github.com/netbirdio/websocket/wsjson"
 )
 
 func ExampleAccept() {

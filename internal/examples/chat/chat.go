@@ -12,7 +12,7 @@ import (
 
 	"golang.org/x/time/rate"
 
-	"github.com/coder/websocket"
+	"github.com/netbirdio/websocket"
 )
 
 // chatServer enables broadcasting to a set of subscribers.

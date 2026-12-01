@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 
-	"github.com/coder/websocket"
+	"github.com/netbirdio/websocket"
 )
 
 // Pipe is used to create an in memory connection

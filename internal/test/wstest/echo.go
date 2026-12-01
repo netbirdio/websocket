@@ -7,9 +7,9 @@ import (
 	"io"
 	"time"
 
-	"github.com/coder/websocket"
-	"github.com/coder/websocket/internal/test/xrand"
-	"github.com/coder/websocket/internal/xsync"
+	"github.com/netbirdio/websocket"
+	"github.com/netbirdio/websocket/internal/test/xrand"
+	"github.com/netbirdio/websocket/internal/xsync"
 )
 
 // EchoLoop echos every msg received from c until an error

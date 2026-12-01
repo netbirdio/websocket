@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/coder/websocket/internal/test/assert"
+	"github.com/netbirdio/websocket/internal/test/assert"
 )
 
 func TestCloseError(t *testing.T) {

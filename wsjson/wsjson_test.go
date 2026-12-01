@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/coder/websocket/internal/test/xrand"
+	"github.com/netbirdio/websocket/internal/test/xrand"
 )
 
 func BenchmarkJSON(b *testing.B) {

@@ -17,13 +17,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/coder/websocket"
-	"github.com/coder/websocket/internal/errd"
-	"github.com/coder/websocket/internal/test/assert"
-	"github.com/coder/websocket/internal/test/wstest"
-	"github.com/coder/websocket/internal/test/xrand"
-	"github.com/coder/websocket/internal/xsync"
-	"github.com/coder/websocket/wsjson"
+	"github.com/netbirdio/websocket"
+	"github.com/netbirdio/websocket/internal/errd"
+	"github.com/netbirdio/websocket/internal/test/assert"
+	"github.com/netbirdio/websocket/internal/test/wstest"
+	"github.com/netbirdio/websocket/internal/test/xrand"
+	"github.com/netbirdio/websocket/internal/xsync"
+	"github.com/netbirdio/websocket/wsjson"
 )
 
 func TestConn(t *testing.T) {
