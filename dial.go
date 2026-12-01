@@ -63,6 +63,13 @@ type DialOptions struct {
 	// Unlike OnPingReceived, this callback does not return a value because a pong frame
 	// is a response to a ping and does not trigger any further frame transmission.
 	OnPongReceived func(ctx context.Context, payload []byte)
+
+	// WriteBufferSize is the size of the buffer frames are written into before
+	// they reach the connection. A larger buffer lets a BulkWriter put more
+	// frames into one write.
+	//
+	// Defaults to 4096 bytes.
+	WriteBufferSize int
 }
 
 func (opts *DialOptions) cloneWithDefaults(ctx context.Context) (context.Context, context.CancelFunc, *DialOptions) {
@@ -172,6 +179,8 @@ func dial(ctx context.Context, urls string, opts *DialOptions, rand io.Reader) (
 		return nil, resp, fmt.Errorf("response body is not a io.ReadWriteCloser: %T", respBody)
 	}
 
+	bw, bwPooled := dialWriter(rwc, opts.WriteBufferSize)
+
 	return newConn(connConfig{
 		subprotocol:    resp.Header.Get("Sec-WebSocket-Protocol"),
 		rwc:            rwc,
@@ -181,8 +190,19 @@ func dial(ctx context.Context, urls string, opts *DialOptions, rand io.Reader) (
 		onPingReceived: opts.OnPingReceived,
 		onPongReceived: opts.OnPongReceived,
 		br:             getBufioReader(rwc),
-		bw:             getBufioWriter(rwc),
+		bw:             bw,
+		bwPooled:       bwPooled,
 	}), resp, nil
+}
+
+// dialWriter returns a pooled writer of the default size, or one of its own
+// when size asks for a different buffer. A sized writer never enters the pool,
+// so it cannot be handed to a connection that did not ask for it.
+func dialWriter(w io.Writer, size int) (_ *bufio.Writer, pooled bool) {
+	if size <= 0 {
+		return getBufioWriter(w), true
+	}
+	return bufio.NewWriterSize(w, size), false
 }
 
 func handshakeRequest(ctx context.Context, urls string, opts *DialOptions, copts *compressionOptions, secWebSocketKey string) (*http.Response, error) {

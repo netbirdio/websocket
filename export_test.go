@@ -37,3 +37,7 @@ var (
 )
 
 var CompressionModeOpts = CompressionMode.opts
+
+func (c *Conn) WriteBufferSize() int {
+	return c.bw.Size()
+}

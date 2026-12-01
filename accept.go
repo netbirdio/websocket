@@ -3,6 +3,7 @@
 package websocket
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha1"
@@ -11,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/textproto"
 	"net/url"
@@ -79,6 +81,13 @@ type AcceptOptions struct {
 	// Unlike OnPingReceived, this callback does not return a value because a pong frame
 	// is a response to a ping and does not trigger any further frame transmission.
 	OnPongReceived func(ctx context.Context, payload []byte)
+
+	// WriteBufferSize is the size of the buffer frames are written into before
+	// they reach the connection. A larger buffer lets a BulkWriter put more
+	// frames into one write.
+	//
+	// Defaults to the buffer of the hijacked connection, 4096 bytes with net/http.
+	WriteBufferSize int
 }
 
 func (opts *AcceptOptions) cloneWithDefaults() *AcceptOptions {
@@ -167,6 +176,12 @@ func accept(w http.ResponseWriter, r *http.Request, opts *AcceptOptions) (_ *Con
 	b, _ := brw.Reader.Peek(brw.Reader.Buffered())
 	brw.Reader.Reset(io.MultiReader(bytes.NewReader(b), netConn))
 
+	bw, err := acceptWriter(brw.Writer, netConn, opts.WriteBufferSize)
+	if err != nil {
+		_ = netConn.Close()
+		return nil, err
+	}
+
 	return newConn(connConfig{
 		subprotocol:    w.Header().Get("Sec-WebSocket-Protocol"),
 		rwc:            netConn,
@@ -177,8 +192,22 @@ func accept(w http.ResponseWriter, r *http.Request, opts *AcceptOptions) (_ *Con
 		onPongReceived: opts.OnPongReceived,
 
 		br: brw.Reader,
-		bw: brw.Writer,
+		bw: bw,
 	}), nil
+}
+
+// acceptWriter returns the writer of the hijacked connection, or a larger one
+// when size asks for more than the hijacked writer holds.
+func acceptWriter(hijacked *bufio.Writer, netConn net.Conn, size int) (*bufio.Writer, error) {
+	if size <= hijacked.Size() {
+		return hijacked, nil
+	}
+	// The hijacked writer may still hold the handshake response.
+	err := hijacked.Flush()
+	if err != nil {
+		return nil, fmt.Errorf("failed to flush hijacked writer: %w", err)
+	}
+	return bufio.NewWriterSize(netConn, size), nil
 }
 
 func verifyClientRequest(w http.ResponseWriter, r *http.Request) (errCode int, _ error) {

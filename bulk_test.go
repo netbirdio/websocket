@@ -4,6 +4,7 @@ package websocket_test
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"net"
 	"net/http"
@@ -408,5 +409,60 @@ func drainReads(c *websocket.Conn, ctx context.Context) {
 		if err != nil {
 			return
 		}
+	}
+}
+
+// TestWriteBufferSize checks that both ends take the write buffer size from
+// their options and still carry a message larger than the default buffer.
+func TestWriteBufferSize(t *testing.T) {
+	t.Parallel()
+
+	d1, d2 := wstest.Pipe(nil, nil)
+	defer d1.CloseNow()
+	defer d2.CloseNow()
+	assert.Equal(t, "default client write buffer", 4096, d1.WriteBufferSize())
+	assert.Equal(t, "default server write buffer", 4096, d2.WriteBufferSize())
+
+	const size = 16 << 10
+	c1, c2 := wstest.Pipe(
+		&websocket.DialOptions{WriteBufferSize: size},
+		&websocket.AcceptOptions{WriteBufferSize: size},
+	)
+	defer c1.CloseNow()
+	defer c2.CloseNow()
+	assert.Equal(t, "client write buffer", size, c1.WriteBufferSize())
+	assert.Equal(t, "server write buffer", size, c2.WriteBufferSize())
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	payload := bytes.Repeat([]byte{'a'}, 8<<10)
+	directions := []struct {
+		name     string
+		from, to *websocket.Conn
+	}{
+		{"client to server", c1, c2},
+		{"server to client", c2, c1},
+	}
+	for _, dir := range directions {
+		errc := make(chan error, 1)
+		go func() {
+			bw, err := dir.from.BulkWriter(ctx)
+			if err != nil {
+				errc <- err
+				return
+			}
+			if err := bw.Write(websocket.MessageBinary, payload); err != nil {
+				_ = bw.Close()
+				errc <- err
+				return
+			}
+			errc <- bw.Close()
+		}()
+
+		_, got, err := dir.to.Read(ctx)
+		assert.Success(t, err)
+		assert.Equal(t, dir.name, payload, got)
+		assert.Success(t, <-errc)
 	}
 }
