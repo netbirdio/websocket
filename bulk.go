@@ -12,6 +12,8 @@ import (
 	"github.com/netbirdio/websocket/internal/errd"
 )
 
+var errBulkWriterClosed = errors.New("BulkWriter is closed")
+
 // BulkWriter writes multiple WebSocket messages to a Conn while deferring
 // the underlying bufio flush. Each Write call produces a single complete
 // WebSocket frame on the wire (one frame, fin=true). The bufio buffer is
@@ -66,10 +68,7 @@ func (c *Conn) BulkWriter(ctx context.Context) (*BulkWriter, error) {
 func (bw *BulkWriter) Write(typ MessageType, p []byte) (err error) {
 	defer errd.Wrap(&err, "failed to bulk write")
 
-	if bw.closed.Load() {
-		return errors.New("BulkWriter is closed")
-	}
-	_, err = bw.c.writeFrame(bw.ctx, true, false, opcode(typ), p, true)
+	_, err = bw.c.writeFrame(bw.ctx, true, false, opcode(typ), p, bw)
 	return err
 }
 
@@ -80,22 +79,29 @@ func (bw *BulkWriter) Flush() (err error) {
 	defer errd.Wrap(&err, "failed to flush bulk writer")
 
 	if bw.closed.Load() {
-		return errors.New("BulkWriter is closed")
+		return errBulkWriterClosed
 	}
 	return bw.c.flushBufio(bw.ctx)
 }
 
 // Close flushes any pending frames and releases the connection for
 // further writes. Calling Close more than once is a no-op.
+//
+// If the flush fails the connection is closed, so frames of a failed
+// batch are never sent by a later write.
 func (bw *BulkWriter) Close() (err error) {
 	defer errd.Wrap(&err, "failed to close bulk writer")
 
 	if !bw.closed.CompareAndSwap(false, true) {
 		return nil
 	}
-	flushErr := bw.c.flushBufio(bw.ctx)
-	bw.c.msgWriter.mu.unlock()
-	return flushErr
+	defer bw.c.msgWriter.mu.unlock()
+
+	err = bw.c.flushBufio(bw.ctx)
+	if err != nil {
+		_ = bw.c.close()
+	}
+	return err
 }
 
 // flushBufio flushes c.bw under writeFrameMu, matching the locking

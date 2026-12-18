@@ -546,3 +546,73 @@ func TestBulkWriter_ConcurrentClose(t *testing.T) {
 	}
 	assert.Success(t, c2.Write(ctx, websocket.MessageText, []byte("after")))
 }
+
+func TestBulkWriter_FailedCloseClosesConn(t *testing.T) {
+	t.Parallel()
+
+	// A cancelled context fails Close only when the lock select picks
+	// ctx.Done, so retry until one Close reports an error.
+	for i := 0; i < 50; i++ {
+		c1, c2 := wstest.Pipe(nil, nil)
+		go drainReads(c1, context.Background())
+
+		ctx, cancel := context.WithCancel(context.Background())
+		bw, err := c2.BulkWriter(ctx)
+		assert.Success(t, err)
+		assert.Success(t, bw.Write(websocket.MessageText, []byte("hello")))
+		cancel()
+
+		closeErr := bw.Close()
+		var writeErr error
+		if closeErr != nil {
+			writeCtx, writeCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			writeErr = c2.Write(writeCtx, websocket.MessageText, []byte("after"))
+			writeCancel()
+		}
+		c1.CloseNow()
+		c2.CloseNow()
+
+		if closeErr == nil {
+			continue
+		}
+		if writeErr == nil {
+			t.Fatal("write succeeded on a connection whose BulkWriter failed to close")
+		}
+		return
+	}
+	t.Fatal("Close never failed with a cancelled context")
+}
+
+func TestBulkWriter_WriteDuringClose(t *testing.T) {
+	t.Parallel()
+
+	for i := 0; i < 300; i++ {
+		c1, c2 := wstest.Pipe(nil, nil)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		go drainReads(c1, ctx)
+
+		bw, err := c2.BulkWriter(ctx)
+		assert.Success(t, err)
+
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			for bw.Write(websocket.MessageText, []byte("hello")) == nil {
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			_ = bw.Close()
+		}()
+		wg.Wait()
+
+		buffered := c2.WriteBuffered()
+		cancel()
+		c1.CloseNow()
+		c2.CloseNow()
+		if buffered != 0 {
+			t.Fatalf("iteration %d: %d bytes left in the write buffer after Close", i, buffered)
+		}
+	}
+}
