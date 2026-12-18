@@ -29,5 +29,6 @@
 //   - Conn.Ping is no-op
 //   - Conn.CloseNow is Close(StatusGoingAway, "")
 //   - HTTPClient, HTTPHeader and CompressionMode in DialOptions are no-op
+//   - BulkWriter and the WriteBufferSize option are not available
 //   - *http.Response from Dial is &http.Response{} with a 101 status code on success
 package websocket // import "github.com/netbirdio/websocket"
