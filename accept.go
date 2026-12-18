@@ -87,6 +87,8 @@ type AcceptOptions struct {
 	// frames into one write.
 	//
 	// Defaults to the buffer of the hijacked connection, 4096 bytes with net/http.
+	//
+	// Not available when compiling to Wasm.
 	WriteBufferSize int
 }
 

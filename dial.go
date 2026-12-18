@@ -69,6 +69,8 @@ type DialOptions struct {
 	// frames into one write.
 	//
 	// Defaults to 4096 bytes.
+	//
+	// Not available when compiling to Wasm.
 	WriteBufferSize int
 }
 

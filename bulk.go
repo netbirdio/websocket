@@ -31,6 +31,8 @@ import (
 //
 // You must call Close to release the connection for further writes.
 // Calling Close on an already-closed BulkWriter is a no-op.
+//
+// Not available when compiling to Wasm, the browser controls buffering there.
 type BulkWriter struct {
 	c      *Conn
 	ctx    context.Context
