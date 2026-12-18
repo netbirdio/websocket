@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 
 	"github.com/netbirdio/websocket/internal/errd"
 )
@@ -98,11 +99,26 @@ func (bw *BulkWriter) Close() (err error) {
 // flushBufio flushes c.bw under writeFrameMu, matching the locking
 // discipline of writeFrame so a flush cannot interleave with a frame
 // header/payload write from a control frame.
-func (c *Conn) flushBufio(ctx context.Context) error {
-	err := c.writeFrameMu.lock(ctx)
+func (c *Conn) flushBufio(ctx context.Context) (err error) {
+	err = c.writeFrameMu.lock(ctx)
 	if err != nil {
 		return err
 	}
 	defer c.writeFrameMu.unlock()
+
+	defer func() {
+		if err == nil {
+			return
+		}
+		if ctx.Err() != nil {
+			err = ctx.Err()
+		} else if c.isClosed() {
+			err = net.ErrClosed
+		}
+	}()
+
+	if c.setupWriteTimeout(ctx) {
+		defer c.clearWriteTimeout()
+	}
 	return c.bw.Flush()
 }

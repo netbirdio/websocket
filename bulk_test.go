@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -464,5 +465,48 @@ func TestWriteBufferSize(t *testing.T) {
 		assert.Success(t, err)
 		assert.Equal(t, dir.name, payload, got)
 		assert.Success(t, <-errc)
+	}
+}
+
+func TestBulkWriter_FlushRespectsContext(t *testing.T) {
+	t.Parallel()
+
+	commits := []struct {
+		name string
+		fn   func(*websocket.BulkWriter) error
+	}{
+		{"Flush", (*websocket.BulkWriter).Flush},
+		{"Close", (*websocket.BulkWriter).Close},
+	}
+	for _, commit := range commits {
+		t.Run(commit.name, func(t *testing.T) {
+			t.Parallel()
+
+			c1, c2 := wstest.Pipe(nil, nil)
+			defer c1.CloseNow()
+			defer c2.CloseNow()
+
+			// c1 never reads, so the flush blocks on the unbuffered pipe.
+			ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+			defer cancel()
+
+			bw, err := c2.BulkWriter(ctx)
+			assert.Success(t, err)
+			assert.Success(t, bw.Write(websocket.MessageText, []byte("hello")))
+
+			errc := make(chan error, 1)
+			go func() {
+				errc <- commit.fn(bw)
+			}()
+
+			select {
+			case err := <-errc:
+				if !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatalf("want context.DeadlineExceeded, got %v", err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("still blocked 5s after a 100ms context deadline")
+			}
+		})
 	}
 }
