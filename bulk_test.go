@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -509,4 +510,39 @@ func TestBulkWriter_FlushRespectsContext(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestBulkWriter_ConcurrentClose(t *testing.T) {
+	t.Parallel()
+
+	c1, c2 := wstest.Pipe(nil, nil)
+	defer c1.CloseNow()
+	defer c2.CloseNow()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	go drainReads(c1, ctx)
+
+	bw, err := c2.BulkWriter(ctx)
+	assert.Success(t, err)
+	assert.Success(t, bw.Write(websocket.MessageText, []byte("hello")))
+
+	const closers = 8
+	errs := make(chan error, closers)
+	var wg sync.WaitGroup
+	for i := 0; i < closers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs <- bw.Close()
+		}()
+	}
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		assert.Success(t, err)
+	}
+	assert.Success(t, c2.Write(ctx, websocket.MessageText, []byte("after")))
 }

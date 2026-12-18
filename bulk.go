@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"sync/atomic"
 
 	"github.com/netbirdio/websocket/internal/errd"
 )
@@ -33,7 +34,7 @@ import (
 type BulkWriter struct {
 	c      *Conn
 	ctx    context.Context
-	closed bool
+	closed atomic.Bool
 }
 
 // BulkWriter returns a BulkWriter that lets the caller write multiple
@@ -63,7 +64,7 @@ func (c *Conn) BulkWriter(ctx context.Context) (*BulkWriter, error) {
 func (bw *BulkWriter) Write(typ MessageType, p []byte) (err error) {
 	defer errd.Wrap(&err, "failed to bulk write")
 
-	if bw.closed {
+	if bw.closed.Load() {
 		return errors.New("BulkWriter is closed")
 	}
 	_, err = bw.c.writeFrame(bw.ctx, true, false, opcode(typ), p, true)
@@ -76,7 +77,7 @@ func (bw *BulkWriter) Write(typ MessageType, p []byte) (err error) {
 func (bw *BulkWriter) Flush() (err error) {
 	defer errd.Wrap(&err, "failed to flush bulk writer")
 
-	if bw.closed {
+	if bw.closed.Load() {
 		return errors.New("BulkWriter is closed")
 	}
 	return bw.c.flushBufio(bw.ctx)
@@ -87,10 +88,9 @@ func (bw *BulkWriter) Flush() (err error) {
 func (bw *BulkWriter) Close() (err error) {
 	defer errd.Wrap(&err, "failed to close bulk writer")
 
-	if bw.closed {
+	if !bw.closed.CompareAndSwap(false, true) {
 		return nil
 	}
-	bw.closed = true
 	flushErr := bw.c.flushBufio(bw.ctx)
 	bw.c.msgWriter.mu.unlock()
 	return flushErr
