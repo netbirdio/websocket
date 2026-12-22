@@ -50,6 +50,7 @@ type Conn struct {
 	flateThreshold int
 	br             *bufio.Reader
 	bw             *bufio.Writer
+	bwPooled       bool
 
 	readTimeoutStop  atomic.Pointer[func() bool]
 	writeTimeoutStop atomic.Pointer[func() bool]
@@ -97,8 +98,9 @@ type connConfig struct {
 	onPingReceived func(context.Context, []byte) bool
 	onPongReceived func(context.Context, []byte)
 
-	br *bufio.Reader
-	bw *bufio.Writer
+	br       *bufio.Reader
+	bw       *bufio.Writer
+	bwPooled bool
 }
 
 func newConn(cfg connConfig) *Conn {
@@ -109,8 +111,9 @@ func newConn(cfg connConfig) *Conn {
 		copts:          cfg.copts,
 		flateThreshold: cfg.flateThreshold,
 
-		br: cfg.br,
-		bw: cfg.bw,
+		br:       cfg.br,
+		bw:       cfg.bw,
+		bwPooled: cfg.bwPooled,
 
 		closed:         make(chan struct{}),
 		activePings:    make(map[string]chan<- struct{}),
